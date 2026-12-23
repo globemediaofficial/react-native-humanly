@@ -1,0 +1,9 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["HandModule", "ProfileModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.fingerhand.HandModule", "expo.modules.fingerhand.ProfileModule"]
+  }
+}

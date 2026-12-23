@@ -1,0 +1,41 @@
+Humanly Attribution License 1.0
+
+Copyright (c) 2026 Humanly contributors
+
+Permission is granted, free of charge, to use, copy, modify, merge, publish,
+distribute, sublicense, sell and host the Humanly software covered by this
+license, including for commercial use, subject to the following conditions.
+
+1. Keep this copyright notice, these conditions and the disclaimer in all
+copies and substantial portions. Pass these conditions to recipients.
+
+2. Every user-facing verification experience using this software must
+prominently display the exact words "Provided by Humanly" alongside the
+supplied Humanly icon on every verification screen. Keep both visible and
+legible throughout the flow, including selection, consent, capture, progress,
+errors, retry and results. Do not obscure, remove, replace or make this
+attribution optional. A credits page, repository notice or link alone does
+not satisfy this condition.
+
+3. This requirement applies to original and modified versions, forks,
+rebranded products, custom interfaces and applications using the software
+through a service or API, whether processing is local, self-hosted or remote.
+A service operator must require the same attribution from integrating
+clients. A headless service need not create a screen. Where the operating
+system controls a prompt or picker, the condition applies to the surrounding
+application screens.
+
+4. You may reproduce the supplied Humanly icon and name for this attribution
+and resize the icon proportionally. No other trademark rights are granted.
+Do not suggest Humanly operates your service or endorses your product.
+
+Third-party components, model weights and pre-existing code remain subject
+to their own licenses. This license covers only material that the Humanly
+contributors have the right to license. It does not revoke rights already
+granted under other licenses.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM
+THE SOFTWARE OR ITS USE.
