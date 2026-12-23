@@ -19,7 +19,7 @@ The reference app uses Expo SDK 58, React 19, React Native 0.88, VisionCamera 5.
 
 ```sh
 npx expo install expo-asset expo-file-system expo-image-picker expo-image-manipulator react-native-safe-area-context react-native-vision-camera@^5.2.5 react-native-vision-camera-face-detector@^2.1.0 react-native-nitro-modules@^0.37.2 react-native-nitro-image@^0.15.2
-npm install ./react-native-humanly-0.5.0.tgz
+npm install ./react-native-humanly-0.6.0.tgz
 ```
 
 Add the model extension to metro.config.js, merging with any existing settings. Restart Metro with a clean cache after installing. The model adds about 39 MB to the app.
@@ -54,12 +54,12 @@ In the Humanly dashboard, register a signed HTTPS webhook, create a **publishabl
 import { configureVerification } from "react-native-humanly";
 
 export const config = configureVerification({
-  baseUrl: "default",
+  backend: "hosted",
   apiKey: "pk_replace_with_your_app_key",
 });
 ```
 
-Pass `config.backend` through your app context. The SDK resolves `default` to `https://humanly.addrite.uk`. Confirm the service is provisioned before use. For **both** checks, obtain a new signed request through an authenticated endpoint on your own server. Your server must derive the account from the login session.
+Pass `config.backend` through your app context. The SDK routes hosted requests to `https://humanly.addrite.uk`. Confirm the service is provisioned before use. For **both** checks, obtain a new signed request through an authenticated endpoint on your own server. Your server must derive the account from the login session.
 
 ```tsx
 import { VerificationModal } from "react-native-humanly";
@@ -83,7 +83,27 @@ const mode = "face"; // or "hand"
 
 Use the callback form so retries and tracking resets receive a fresh authorization. The SDK resolves it once per attempt. A single string works for one attempt only. Keep the same mode and account until the check closes. Show a pending state until your server confirms the webhook. An SDK result alone must never unlock an account.
 
-For the public self-hosted Python example, use `configureVerification({ mode: "backend", baseUrl: "https://verify.example.org", getToken: getShortLivedToken, headers: { "X-App": "mobile" } })` and omit verificationRequest. Custom backends can use `apiKey` to send X-Humanly-Key and optional headers. Hosted secrets, signing keys and profile photos never belong in the mobile configuration.
+### Custom backend
+
+Choose `backend: "custom"` and implement `processVerification`. There is no default custom destination or fallback to Humanly. Your function receives the same request object used by the hosted sender on each protocol call, including the final video. It must return a Fetch `Response`.
+
+```tsx
+import { configureVerification, sendVerificationRequest } from "react-native-humanly";
+import { fetch as expoFetch } from "expo/fetch";
+
+const custom = configureVerification({
+  backend: "custom",
+  async processVerification(request) {
+    const token = await getMyAppToken();
+    return sendVerificationRequest("https://verify.example.org", {
+      ...request,
+      headers: { ...request.headers, Authorization: "Bearer " + token },
+    }, expoFetch as unknown as typeof fetch);
+  },
+});
+```
+
+Implement getMyAppToken using your app's authentication. Pass `backend={custom.backend}` to the screen or modal. The [minimal example backend](https://github.com/globemediaofficial/react-native-humanly/tree/main/backend) demonstrates the wire format and always rejects completed uploads. It contains no biometric evaluator. Your server owns the decision, reference lookup and callbacks.
 
 **Required flow** — set `canClose={false}` on VerificationModal or VerificationScreen. The close button stays hidden until success. A rejected attempt offers retry. Use Done after passing. Native modal back dismissal is blocked for required flows.
 

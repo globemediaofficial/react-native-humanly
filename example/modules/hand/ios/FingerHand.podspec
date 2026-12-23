@@ -1,6 +1,6 @@
 Pod::Spec.new do |spec|
   spec.name           = "FingerHand"
-  spec.version        = "0.5.0"
+  spec.version        = "0.6.0"
   spec.summary        = "Humanly hand tracking and profile photo matching"
   spec.homepage       = "https://github.com/globemediaofficial/react-native-humanly"
   spec.license        = "Humanly Attribution License 1.0"
@@ -11,7 +11,7 @@ Pod::Spec.new do |spec|
 
   spec.static_framework = true
 
-  spec.source         = { :http => "https://registry.npmjs.org/react-native-humanly/-/react-native-humanly-0.5.0.tgz" }
+  spec.source         = { :http => "https://registry.npmjs.org/react-native-humanly/-/react-native-humanly-0.6.0.tgz" }
   spec.source_files   = "**/*.{swift,h,mm}"
 
   spec.dependency "ExpoModulesCore"

@@ -1,8 +1,8 @@
 # Backend contract
 
-## Profile mode in 0.5.0
+## Profile mode in 0.6.0
 
-Upgrade the client and server together. For hosted checks, first [authorize the attempt](#authorize-a-hosted-verification). The public self-hosted server uses its own bearer authentication. Use mode="face" and backend={{ baseUrl, headers }} with the supplied VerificationCamera. Keep credentials stable for the attempt. A custom fetch must accept Expo File bodies.
+Upgrade the client and server together. For hosted checks, first [authorize the attempt](#authorize-a-hosted-verification). Custom processors implement their own authentication. Use mode="face" and backend={{ baseUrl, headers }} with the supplied VerificationCamera. Keep credentials stable for the attempt. A custom fetch must accept Expo File bodies.
 
 1. POST /sessions with type face, purpose profile and capabilities. Require total 4, faceMatching true and videoRequired true in the returned session capabilities (total is top-level).
 2. Fetch each challenge from /sessions/{id}/next. The order of smile, blink, tilt_left and tilt_right is randomized. The SDK records one silent MP4 across all movements, starting on first single-face detection.
@@ -11,34 +11,6 @@ Upgrade the client and server together. For hosted checks, first [authorize the 
 5. Cancel interrupted attempts. Restart the recording with the new session. Never reuse a previous clip. Use TLS, disable request buffering and body logging at the edge, and apply rate and concurrency limits. Give users a clear recording notice and get consent before starting.
 
 The service compares sampled faces against the trusted reference embedding and checks ordered movements including eye closure and reopening. Client timing and video can be manipulated. This is not certified presentation attack detection or proof of camera provenance.
-
-## Movement-only mode for custom providers
-
-Supply a provider when constructing the flow. Do not put a permanent secret in a client app.
-
-```ts
-import { RemoteChallengeProvider, VerificationFlow } from "react-native-humanly";
-
-const provider = new RemoteChallengeProvider({
-  baseUrl: "https://api.example.com/verification",
-  headers: async () => ({ Authorization: "Bearer " + await getSessionToken() }),
-  timeoutMs: 12000,
-});
-const flow = new VerificationFlow("face", provider);
-```
-
-Implement getSessionToken in your host. All paths below are relative to baseUrl. Return JSON with a successful HTTP status. The exported TypeScript types define each payload.
-
-1. **POST /sessions** accepts `{ type, capabilities }` and returns `{ session: VerificationSession, total: number }`. Use a positive integer total, a URL-safe alphanumeric ID with optional underscores or hyphens, provider remote, status created, matching verificationType and future expiresAt.
-2. **POST /sessions/{id}/next** accepts an empty object and returns a Challenge. Use a unique nonce, zero-based sequenceIndex, matching sessionId, ISO dates, positive requiredDuration and timeout in milliseconds. Choose a supported face type or pinch_index, pinch_middle, pinch_ring, pinch_little with matching parameters.targetFinger of 8, 12, 16 or 20.
-3. **POST /sessions/{id}/evidence** accepts ChallengeEvidence with sessionId, challengeId, nonce, sequenceIndex, durationMs and completedAt. Return `{ status: "AWAITING_SERVER_VERIFICATION", sessionId, evidence }` echoing the accepted evidence, or a terminal rejection or expiry.
-4. **POST /sessions/{id}/complete** accepts an empty object. Return `{ status: "SERVER_VERIFIED", sessionId, evidence }` with the last accepted evidence only after an independent server decision. Other terminal responses are `{ status: "REJECTED", sessionId, reason }` and `{ status: "EXPIRED", sessionId }`.
-5. **GET /sessions/{id}** returns `{ status: SessionStatus }`. **POST /sessions/{id}/cancel** accepts an empty object and may return 204.
-
-Remote mode never falls back to local success. On network or protocol errors, cancel and start a new attempt. For movement-only sessions the client sends timing metadata only. No images, embeddings or raw landmarks are sent. A server cannot establish liveness from timing claims alone. Bind sessions to authenticated users, enforce ordering, expiry and single-use nonces, and verify any trusted capture evidence through your own channel. A custom PlannedProvider can integrate an existing transport.
-
-
-## Configure a custom server
 
 ## Configure once in the main layout
 
@@ -49,12 +21,12 @@ In the Humanly dashboard, register a signed HTTPS webhook, create a **publishabl
 import { configureVerification } from "react-native-humanly";
 
 export const config = configureVerification({
-  baseUrl: "default",
+  backend: "hosted",
   apiKey: "pk_replace_with_your_app_key",
 });
 ```
 
-Pass `config.backend` through your app context. The SDK resolves `default` to `https://humanly.addrite.uk`. Confirm the service is provisioned before use. For **both** checks, obtain a new signed request through an authenticated endpoint on your own server. Your server must derive the account from the login session.
+Pass `config.backend` through your app context. The SDK routes hosted requests to `https://humanly.addrite.uk`. Confirm the service is provisioned before use. For **both** checks, obtain a new signed request through an authenticated endpoint on your own server. Your server must derive the account from the login session.
 
 ```tsx
 import { VerificationModal } from "react-native-humanly";
@@ -78,52 +50,57 @@ const mode = "face"; // or "hand"
 
 Use the callback form so retries and tracking resets receive a fresh authorization. The SDK resolves it once per attempt. A single string works for one attempt only. Keep the same mode and account until the check closes. Show a pending state until your server confirms the webhook. An SDK result alone must never unlock an account.
 
-For the public self-hosted Python example, use `configureVerification({ mode: "backend", baseUrl: "https://verify.example.org", getToken: getShortLivedToken, headers: { "X-App": "mobile" } })` and omit verificationRequest. Custom backends can use `apiKey` to send X-Humanly-Key and optional headers. Hosted secrets, signing keys and profile photos never belong in the mobile configuration.
+### Custom backend
+
+Choose `backend: "custom"` and implement `processVerification`. There is no default custom destination or fallback to Humanly. Your function receives the same request object used by the hosted sender on each protocol call, including the final video. It must return a Fetch `Response`.
+
+```tsx
+import { configureVerification, sendVerificationRequest } from "react-native-humanly";
+import { fetch as expoFetch } from "expo/fetch";
+
+const custom = configureVerification({
+  backend: "custom",
+  async processVerification(request) {
+    const token = await getMyAppToken();
+    return sendVerificationRequest("https://verify.example.org", {
+      ...request,
+      headers: { ...request.headers, Authorization: "Bearer " + token },
+    }, expoFetch as unknown as typeof fetch);
+  },
+});
+```
+
+Implement getMyAppToken using your app's authentication. Pass `backend={custom.backend}` to the screen or modal. The [minimal example backend](https://github.com/globemediaofficial/react-native-humanly/tree/main/backend) demonstrates the wire format and always rejects completed uploads. It contains no biometric evaluator. Your server owns the decision, reference lookup and callbacks.
 
 **Required flow** — set `canClose={false}` on VerificationModal or VerificationScreen. The close button stays hidden until success. A rejected attempt offers retry. Use Done after passing. Native modal back dismissal is blocked for required flows.
 
 **User-initiated flow** — omit `canClose` or set it to true to let the user leave without passing. Closing is never proof of success. For custom content, use the second argument of `renderContent(controller, { canClose, close })` to render a guarded close control. Host navigation, unmounts and external links remain under your control. Guard route exits separately and provide recovery for users unable to finish.
 
-### Advanced authentication
+## Configure a custom server
 
-Existing self-hosted integrations can still pass `mode: "backend"` with a getToken function or custom authentication headers instead of apiKey. Never combine getToken and apiKey.
+The exported ProcessVerification type is `(request: VerificationRequest) => Promise<Response>`. Both processors receive the following fields before serialization. Hosted credentials are present only for hosted requests. A custom handler must add its own authentication.
 
-### Exported configuration types
-
-```ts
-type VerificationHeaders =
-  | Record<string, string>
-  | (() => Record<string, string> | Promise<Record<string, string>>);
-
-type ConfigureVerificationOptions =
-  | { baseUrl: string; apiKey: string; headers?: VerificationHeaders; mode?: "backend"; allowInsecureDevelopment?: boolean; fetch?: typeof fetch; timeoutMs?: number; getToken?: never }
-  | { mode: "local" }
-  | {
-      mode: "backend";
-      baseUrl: string;
-      headers?: VerificationHeaders;
-      getToken?: () => string | Promise<string>;
-      fetch?: typeof fetch;
-      timeoutMs?: number;
-      allowInsecureDevelopment?: boolean;
-    };
-
-type VerificationConfiguration =
-  | { mode: "local"; backend: undefined }
-  | { mode: "backend"; backend: BackendOptions };
-```
-
-| Field | Behavior |
+| Field | Value |
 |---|---|
-| apiKey | Publishable app key sent as X-Humanly-Key. Never pass a server key. |
-| baseUrl | "default" or HTTPS origin with optional path prefix. The SDK appends /sessions. |
-| headers | Static string map, synchronous factory or asynchronous factory. The resolved BackendOptions.headers is a callback. |
-| getToken | Returns the raw, nonempty token. The SDK adds Bearer. Supplying Authorization as well raises an error regardless of capitalization. |
-| fetch | Optional transport. Must support AbortSignal and binary Expo File uploads. |
-| timeoutMs | JSON request timeout in milliseconds, default 12000. Video upload uses 90000. |
-| allowInsecureDevelopment | Defaults off. Only in a development build, permits an HTTP origin on the 192.168.x.x LAN with an explicit port. Data is unencrypted. Never use on shared networks. |
+| path | Relative route beginning with /sessions |
+| method | GET for status, POST otherwise |
+| headers | String map with Content-Type and any attempt credentials |
+| kind | json or video |
+| body | JSON object, undefined on GET, or the original binary BodyInit for video |
+| signal | AbortSignal with a 12-second JSON or 90-second upload deadline |
 
-The SDK owns Content-Type and Content-Length. Passing either through configureVerification raises an error when headers are resolved. Use canonical HTTP header names and string values.
+Forward the signal. Do not stringify a video, follow redirects with credentials, or log bodies. The optional sendVerificationRequest helper serializes JSON and forwards video unchanged. Return a Response with the actual HTTP status and JSON result, or 204 for cancellation. A thrown error, timeout or non-2xx response fails the request.
+
+| Method | Route | Expected result |
+|---|---|---|
+| POST | /sessions | Session plus total |
+| POST | /sessions/{id}/next | Next challenge |
+| POST | /sessions/{id}/evidence | Bound timing acknowledgment |
+| POST | /sessions/{id}/complete | Server decision for the submitted recording |
+| GET | /sessions/{id} | Session status |
+| POST | /sessions/{id}/cancel | 204 |
+
+SDK 0.6 replaces the 0.5 baseUrl configuration. Use backend hosted with apiKey or backend custom with processVerification. Keep `configureVerification({ mode: "local" })` for isolated tests only.
 
 ### Profile API data types
 
@@ -155,7 +132,7 @@ The complete request is raw binary. Responses are JSON except successful cancell
 
 ## Hand video protocol
 
-Pass mode `hand` and the backend returned by `configureVerification` to the screen or modal. No profile photo is required. For local tracking, omit the backend. The development app uses a separate Hand pairing field. In production, use HTTPS and issue a short-lived bearer token from a trusted account service.
+Pass mode `hand` and the backend returned by `configureVerification` to the screen or modal. No profile photo is required. For local tracking, omit the backend. For hosted checks use a fresh signed request. Custom handlers provide their own authentication.
 
 Rebuild the native app after updating the SDK. Both hand modes use the rear camera and display the tracked hand. Backend mode records one silent video from that camera as soon as the hand appears. Start with an open hand, then pinch the highlighted fingertip and hold it until the guide changes. The progress ring measures the hold. Losing tracking clears the overlay and sustained loss restarts the attempt. The server checks the recorded gestures independently. Local hand checks do not record or upload video.
 
@@ -168,7 +145,7 @@ This is a breaking change for clients that submitted distance measurements. Upgr
 
 ## Authorize a hosted verification
 
-This contract covers the private hosted service for SDK 0.5.0. The public Python reference backend retains its own development enrollment and bearer-token workflow.
+This contract covers the private hosted service for SDK 0.6.0. The minimal example has no hosted key exchange.
 
 1. Obtain consent. Authenticate the user on **your** server. Use an opaque externalId, not a name, email or phone number. Apply your own rate limits and eligibility rules.
 2. From your server, POST JSON to `https://humanly.addrite.uk/verification-requests`. Use `Authorization: Bearer sk_…` and `X-Humanly-Key: pk_…` from the same tenant. Request one of the following.

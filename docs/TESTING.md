@@ -4,7 +4,7 @@ Run the SDK tests from sdk with `npm install`, then `npm test` and `npm pack`. C
 
 In example, run `npm ci`, `npx tsc --noEmit`, `npx eslint src` and `node --experimental-transform-types --test src/verification/core/verification.test.mjs tests/pinch.test.mjs`. The example contains source copies. Keep matching paths in sync with sdk/src, sdk/ios and sdk/android before publishing.
 
-In backend, follow the [fixture instructions](../backend/README.md), set the three PROFILE_TEST variables and run `python -m unittest discover`. Check model integrity with `shasum -a 256 -c SHA256SUMS`. Legacy distance tests check the historical evaluator. The HTTP server requires video.
+In backend, follow the [example setup](../backend/README.md) and run `python -m unittest discover`. Confirm that both completed uploads are rejected. Test positive decisions only against a real verifier.
 
 ## Physical devices
 

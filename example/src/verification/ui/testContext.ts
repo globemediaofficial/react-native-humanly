@@ -3,9 +3,7 @@ import type { VerificationConfiguration } from "./configureVerification";
 
 export interface VerificationContextValue {
   configuration: VerificationConfiguration;
-  baseUrl: string;
-  token: string | null;
-  setToken: (token: string | null) => void;
+  customAvailable: boolean;
   backendEnabled: boolean;
   setBackendEnabled: (value: boolean) => void;
 }

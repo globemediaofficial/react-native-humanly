@@ -51,10 +51,31 @@ export interface PlannedProvider extends ChallengeProvider {
   getPlanLength(sessionId: string): number;
 }
 
+export type VerificationRequest = {
+  path: string;
+  method: "GET" | "POST";
+  headers: Record<string,string>;
+  signal: AbortSignal;
+} & (
+  | { kind: "json"; body?: unknown }
+  | { kind: "video"; body: BodyInit }
+);
+
+export type ProcessVerification = (request: VerificationRequest) => Promise<Response>;
+
+/** Serialize exactly once, preserving native video file bodies. */
+export function sendVerificationRequest(origin: string, request: VerificationRequest, transport: typeof fetch = fetch) {
+  return transport(origin.replace(/\/+$/, "") + request.path, {
+    method: request.method, headers: request.headers, signal: request.signal, redirect: "error",
+    body: request.kind === "video" ? request.body : JSON.stringify(request.body),
+  });
+}
+
 export interface BackendOptions {
+  processVerification?: ProcessVerification;
   verificationRequest?: string | (() => string | Promise<string>);
   handVideo?: BackendOptions["profileVideo"];
-  baseUrl: string;
+  baseUrl?: string;
   headers?: () => Promise<Record<string, string>> | Record<string, string>;
   fetch?: typeof fetch;
   timeoutMs?: number;
@@ -72,6 +93,12 @@ export class RemoteChallengeProvider implements PlannedProvider {
   private readonly plans = new Map<string, number>();
 
   constructor(options: BackendOptions) {
+    if (options.processVerification) {
+      if (typeof options.processVerification !== "function" || options.baseUrl) throw Error("Ambiguous custom transport");
+      this.options = options;
+      return;
+    }
+    if (!options.baseUrl) throw Error("Missing verification transport");
     const isPrivateDevHttp =
       typeof __DEV__ !== 'undefined' &&
       __DEV__ === true &&
@@ -100,16 +127,19 @@ export class RemoteChallengeProvider implements PlannedProvider {
     const isVideo = raw !== undefined;
     const timer = setTimeout(() => controller.abort(), isVideo ? 90000 : this.options.timeoutMs ?? 12000);
     try {
-      const response = await (this.options.fetch ?? fetch)(
-        this.options.baseUrl.replace(/\/+$/, "") + "/sessions" + path,
-        {
-          method: body === undefined && raw === undefined ? "GET" : "POST",
-          headers: { ...headers, "Content-Type": isVideo ? "video/mp4" : "application/json" },
-          body: isVideo ? raw : JSON.stringify(body),
-          signal: controller.signal,
-          redirect: "error",
-        },
-      );
+      const requestData: VerificationRequest = {
+        path: "/sessions" + path,
+        method: body === undefined && raw === undefined ? "GET" : "POST",
+        headers: { ...headers, "Content-Type": isVideo ? "video/mp4" : "application/json" },
+        signal: controller.signal,
+        ...(raw !== undefined ? { kind: "video" as const, body: raw } : { kind: "json" as const, body }),
+      };
+      const send = this.options.processVerification ??
+        ((data: VerificationRequest) => sendVerificationRequest(this.options.baseUrl!, data, this.options.fetch));
+      const response = await Promise.race([
+        send(requestData),
+        new Promise<never>((_, reject) => controller.signal.addEventListener("abort", () => reject(Error("Verification timeout")), { once: true })),
+      ]);
       if (!response.ok) throw new Error("Verification HTTP " + response.status);
       return response.status === 204 ? undefined as T : await response.json() as T;
     } finally {
