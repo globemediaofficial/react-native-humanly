@@ -1,6 +1,6 @@
 # Backend contract
 
-## Profile mode in 0.3.0
+## Profile mode in 0.4.0
 
 Upgrade the client and server together. Both server editions use the same protocol. Get a short-lived bearer for your authenticated account. Use mode="face" and backend={{ baseUrl, headers }} with the supplied VerificationCamera. Keep credentials stable for the attempt. A custom fetch must accept Expo File bodies.
 

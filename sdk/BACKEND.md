@@ -1,6 +1,6 @@
 # Backend contract
 
-## Profile mode in 0.3.0
+## Profile mode in 0.4.0
 
 Upgrade the client and server together. Both server editions use the same protocol. Get a short-lived bearer for your authenticated account. Use mode="face" and backend={{ baseUrl, headers }} with the supplied VerificationCamera. Keep credentials stable for the attempt. A custom fetch must accept Expo File bodies.
 
@@ -17,7 +17,7 @@ The service compares sampled faces against the enrolled embedding and checks ord
 Supply a provider when constructing the flow. Do not put a permanent secret in a client app.
 
 ```ts
-import { RemoteChallengeProvider, VerificationFlow } from "finger-verify-ui";
+import { RemoteChallengeProvider, VerificationFlow } from "react-native-humanly";
 
 const provider = new RemoteChallengeProvider({
   baseUrl: "https://api.example.com/verification",
@@ -40,40 +40,46 @@ Remote mode never falls back to local success. On network or protocol errors, ca
 
 ## Configure a custom server
 
-Call `configureVerification` in the root layout. It returns a configuration value without changing other components. Pass its `backend` field to VerificationModal, VerificationScreen or useVerification. The source mode chooses where verification runs. The component mode chooses the check, for example face or hand. Keep the same configuration for an active attempt.
+## Configure once in the main layout
+
+In Expo Router, create the configuration in `app/_layout.tsx` after sign-in. Get a short-lived, user-scoped client API key from your authenticated application server. Keep the permanent tenant key, signing secret and webhook secret on the server. Never bundle them in the app or an Expo public variable.
 
 ```tsx
-import { configureVerification, VerificationModal } from "finger-verify-ui";
+import { configureVerification } from "react-native-humanly";
 
-const config = useBackend
-  ? configureVerification({
-      mode: "backend",
-      baseUrl: "https://verify.example.org/v1",
-      getToken: async () => getShortLivedUserToken(),
-      headers: { "X-Client": "ios", "X-Tenant": tenantId },
-    })
-  : configureVerification({ mode: "local" });
+// Hosted profile matching
+const config = configureVerification({ baseUrl: "default", apiKey });
 
-return <VerificationModal visible mode="face" backend={config.backend}
-  onClose={close} onResult={handleResult} />;
-```
-
-Your app supplies useBackend, tenantId, getShortLivedUserToken, close and handleResult. A tenant header is a hint. Authenticate and authorize the tenant on the server. Never embed a server API key, signing secret or Stripe credential in an app.
-
-For custom authorization, omit getToken and provide your own headers.
-
-```ts
-const config = configureVerification({
-  mode: "backend",
+// Or use your own server for hand or face verification
+const selfHosted = configureVerification({
   baseUrl: "https://verify.example.org",
-  headers: async () => ({
-    Authorization: "Session " + await readSessionCredential(),
-    "X-Request-ID": newRequestId(),
-  }),
+  apiKey,
+  headers: { "X-App": "mobile" }, // optional
 });
 ```
 
-The callback runs for every SDK request, including the video upload and cancellation. Errors propagate and prevent verification. Supply a stable account identity throughout an attempt. Custom authentication requires your own server integration. The bundled servers expect a bearer token. The example app's pairing and deletion calls are separate development endpoints.
+`default` selects `https://humanly.addrite.uk`. Check service availability before rollout. The hosted integration currently targets profile matching. Use the self-hosted server for hand verification. The client sends the key as a Bearer credential. For self-hosting, issue it with `issue_token(subject)` after authenticating the account. For hosted profiles, your server exchanges its tenant key at `POST /profiles/{subject}/token` and returns only the short-lived token as `apiKey`. Use the same subject and key throughout the attempt.
+
+Pass the returned configuration through your app context. It does not mutate global state. Wait for a client key before rendering a backend check. Never fall back to local on authentication or network errors.
+
+```tsx
+<VerificationModal
+  visible={open}
+  mode="face"
+  backend={config.backend}
+  canClose={false}
+  onClose={() => setOpen(false)}
+  onResult={result => refreshAccountFromServer()}
+/>
+```
+
+**Required flow** — set `canClose={false}` on VerificationModal or VerificationScreen. The close button stays hidden until success. A rejected attempt offers retry. Use Done after passing. Native modal back dismissal is blocked for required flows.
+
+**User-initiated flow** — omit `canClose` or set it to true to let the user leave without passing. Closing is never proof of success. For custom content, use the second argument of `renderContent(controller, { canClose, close })` to render a guarded close control. Host navigation, unmounts and external links remain under your control. Guard route exits separately and provide recovery for users unable to finish.
+
+### Advanced authentication
+
+Existing self-hosted integrations can still pass `mode: "backend"` with a getToken function or custom authentication headers instead of apiKey. Never combine getToken and apiKey.
 
 ### Exported configuration types
 
@@ -83,6 +89,7 @@ type VerificationHeaders =
   | (() => Record<string, string> | Promise<Record<string, string>>);
 
 type ConfigureVerificationOptions =
+  | { baseUrl: string; apiKey: string; headers?: VerificationHeaders; mode?: "backend"; allowInsecureDevelopment?: boolean; fetch?: typeof fetch; timeoutMs?: number; getToken?: never }
   | { mode: "local" }
   | {
       mode: "backend";
@@ -101,7 +108,8 @@ type VerificationConfiguration =
 
 | Field | Behavior |
 |---|---|
-| baseUrl | HTTPS origin with optional path prefix. The SDK appends /sessions. |
+| apiKey | Short-lived client token without a Bearer prefix. |
+| baseUrl | "default" or HTTPS origin with optional path prefix. The SDK appends /sessions. |
 | headers | Static string map, synchronous factory or asynchronous factory. The resolved BackendOptions.headers is a callback. |
 | getToken | Returns the raw, nonempty token. The SDK adds Bearer. Supplying Authorization as well raises an error regardless of capitalization. |
 | fetch | Optional transport. Must support AbortSignal and binary Expo File uploads. |
@@ -150,3 +158,28 @@ Rebuild the native app after updating the SDK. Both hand modes use the rear came
 4. Require SERVER_VERIFIED with the last bound evidence and `evidence.handVerified === true`. A rejection, timeout or recording failure requires a fresh attempt. Never fall back to local success.
 
 This is a breaking change for clients that submitted distance measurements. Upgrade the app and server together. Commercial hosting code is excluded. The hand check verifies gestures in a submitted video. It does not authenticate the camera source or prove identity. Test genuine captures and replay attacks before publishing accuracy claims.
+
+## Decision webhooks
+
+Hosted profile checks deliver signed JSON by HTTPS POST to the URL registered under Webhook in the hosting dashboard. Use port 443. Save the signing secret when it is shown. Rotating it supersedes pending events. The self-hosted reference server has no outgoing webhook worker. For that deployment, consume terminal session status in your trusted service and queue callbacks there. Local checks emit no webhooks.
+
+| Event | Status | Action |
+|---|---|---|
+| `session_succeeded` | `completed` | Confirm tenant, subject and session before granting access. |
+| `session_rejected` | `failed` | Deny access and offer a fresh attempt. |
+| `session_rejected` | `expired` | Treat TIMEOUT as unsuccessful. |
+
+Explicit cancellation sends neither decision. A transport failure or missing notification is not approval. Mobile onResult and onError callbacks are for UI feedback.
+
+```json
+{"eventId":"<uuid>","type":"session_succeeded","tenantId":"<tenant>","sessionId":"<session>","subject":"alice","status":"completed","reason":null,"occurredAt":"2026-12-22T12:00:00Z"}
+```
+
+```json
+{"eventId":"<uuid>","type":"session_rejected","tenantId":"<tenant>","sessionId":"<session>","subject":"alice","status":"failed","reason":"VIDEO_MISMATCH","occurredAt":"2026-12-22T12:00:00Z"}
+```
+
+1. Read the raw bytes before JSON parsing. Reject X-Webhook-Timestamp values more than 300 seconds from current Unix time.
+2. Hex-decode the signing secret. Compute HMAC-SHA256 over the ASCII timestamp, a dot and the exact body bytes. Compare its hex digest to X-Webhook-Signature in constant time.
+3. Parse the verified body. Match eventId to X-Webhook-Id and bind tenantId, subject and sessionId to the expected attempt. Never assume delivery order.
+4. Deduplicate by eventId transactionally. Commit before returning 2xx and acknowledge known duplicates. Delivery retries start after 60 seconds and double up to eight total attempts. Reconcile exhausted deliveries in the dashboard.

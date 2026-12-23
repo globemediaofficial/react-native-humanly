@@ -8,6 +8,6 @@ The home screen, VerificationScreen and VerificationModal place the attribution 
 
 ## Custom UI
 
-Import `HumanlyAttribution` from `finger-verify-ui`. Render `<HumanlyAttribution />` as the last child of a safe-area container, after a flexible content region. Keep the footer outside scroll views, camera masks and keyboard overlays. Include it in each app-owned modal. A direct hook, fork or API client must supply its own attribution. The server cannot inspect third-party pixels.
+Import `HumanlyAttribution` from `react-native-humanly`. Render `<HumanlyAttribution />` as the last child of a safe-area container, after a flexible content region. Keep the footer outside scroll views, camera masks and keyboard overlays. Include it in each app-owned modal. A direct hook, fork or API client must supply its own attribution. The server cannot inspect third-party pixels.
 
 Keep processor disclosures distinct. Say whether processing happens on the phone or identify the server operator. Attribution does not imply that Humanly receives recordings.

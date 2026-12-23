@@ -1,9 +1,9 @@
 Pod::Spec.new do |spec|
   spec.name           = "FingerHand"
-  spec.version        = "0.2.1"
-  spec.summary        = "Finger Verify hand tracking and profile inference"
-  spec.homepage       = "https://www.npmjs.com/package/finger-verify-ui"
-  spec.license        = "MIT"
+  spec.version        = "0.4.0"
+  spec.summary        = "Humanly hand tracking and profile photo matching"
+  spec.homepage       = "https://github.com/globemediaofficial/Humanly"
+  spec.license        = "Humanly Attribution License 1.0"
   spec.author         = "CJM"
 
   spec.platforms      = { :ios => "16.4" }
@@ -11,7 +11,7 @@ Pod::Spec.new do |spec|
 
   spec.static_framework = true
 
-  spec.source         = { :http => "https://registry.npmjs.org/finger-verify-ui/-/finger-verify-ui-0.2.1.tgz" }
+  spec.source         = { :http => "https://registry.npmjs.org/react-native-humanly/-/react-native-humanly-0.4.0.tgz" }
   spec.source_files   = "**/*.{swift,h,mm}"
 
   spec.dependency "ExpoModulesCore"

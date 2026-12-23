@@ -2,7 +2,12 @@
 
 # Humanly
 
-Camera-based hand challenges and live face-to-photo comparison for Expo on iOS and Android. Run checks on the device or send a silent video to your own server for an independent decision.
+| SDK mode | Use it for | What it checks |
+|---|---|---|
+| `hand` | Human verification | A person follows randomized finger-pinch prompts. This does not identify the person. |
+| `face` | Profile photo identity matching | A live face matches the enrolled profile photo and passes movement challenges. This does not validate a legal identity. |
+
+**Local mode is for testing only.** A modified app can forge a local result. Use backend verification for real decisions and enforce access on your server. Never unlock an account based solely on a client callback.
 
 **Beta.** Humanly does not establish legal identity or certify camera provenance. No real-world false acceptance, false rejection or spoof-resistance rate has been established. See [security and testing](SECURITY.md).
 
@@ -21,9 +26,48 @@ npx expo run:android --device
 
 Start with **Local**. For a hand check, open your hand in the rear camera and pinch the highlighted finger. For a profile check, choose a consented reference photo and follow the animated prompts. For server testing, follow the [pairing guide](example/README.md).
 
+## Configure once in the main layout
+
+In Expo Router, create the configuration in `app/_layout.tsx` after sign-in. Get a short-lived, user-scoped client API key from your authenticated application server. Keep the permanent tenant key, signing secret and webhook secret on the server. Never bundle them in the app or an Expo public variable.
+
+```tsx
+import { configureVerification } from "react-native-humanly";
+
+// Hosted profile matching
+const config = configureVerification({ baseUrl: "default", apiKey });
+
+// Or use your own server for hand or face verification
+const selfHosted = configureVerification({
+  baseUrl: "https://verify.example.org",
+  apiKey,
+  headers: { "X-App": "mobile" }, // optional
+});
+```
+
+`default` selects `https://humanly.addrite.uk`. Check service availability before rollout. The hosted integration currently targets profile matching. Use the self-hosted server for hand verification. The client sends the key as a Bearer credential. For self-hosting, issue it with `issue_token(subject)` after authenticating the account. For hosted profiles, your server exchanges its tenant key at `POST /profiles/{subject}/token` and returns only the short-lived token as `apiKey`. Use the same subject and key throughout the attempt.
+
+Pass the returned configuration through your app context. It does not mutate global state. Wait for a client key before rendering a backend check. Never fall back to local on authentication or network errors.
+
+```tsx
+<VerificationModal
+  visible={open}
+  mode="face"
+  backend={config.backend}
+  canClose={false}
+  onClose={() => setOpen(false)}
+  onResult={result => refreshAccountFromServer()}
+/>
+```
+
+**Required flow** — set `canClose={false}` on VerificationModal or VerificationScreen. The close button stays hidden until success. A rejected attempt offers retry. Use Done after passing. Native modal back dismissal is blocked for required flows.
+
+**User-initiated flow** — omit `canClose` or set it to true to let the user leave without passing. Closing is never proof of success. For custom content, use the second argument of `renderContent(controller, { canClose, close })` to render a guarded close control. Host navigation, unmounts and external links remain under your control. Guard route exits separately and provide recovery for users unable to finish.
+
+See [signed success and failure webhooks](sdk/BACKEND.md#decision-webhooks).
+
 ## Choose an integration
 
-- [React Native SDK](sdk/README.md) covers installation, permissions, local matching, the modal, theming and custom screens. The package name is `finger-verify-ui`. Build it from this repository.
+- [React Native SDK](sdk/README.md) covers installation, permissions, local matching, the modal, theming and custom screens. The package name is `react-native-humanly`. Build it from this repository.
 - [Expo example](example/) includes a standalone copy of the verification modules and native adapters. Do not install the SDK a second time in the example.
 - [Self-hosted backend](backend/README.md) runs on Python 3.12 with FastAPI, OpenCV, PyAV and MediaPipe. It requires no paid account. The commercial hosting platform is separate.
 - [API contract](sdk/BACKEND.md) covers typed configuration, authentication, custom headers, challenges, evidence and video upload.

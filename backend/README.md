@@ -1,6 +1,15 @@
 # Face and hand verification server
 
-Single-process reference backend for finger-verify-ui 0.3.0. This service accepts authenticated face profile and hand video sessions.
+| SDK mode | Use it for | What it checks |
+|---|---|---|
+| `hand` | Human verification | A person follows randomized finger-pinch prompts. This does not identify the person. |
+| `face` | Profile photo identity matching | A live face matches the enrolled profile photo and passes movement challenges. This does not validate a legal identity. |
+
+**Local mode is for testing only.** A modified app can forge a local result. Use backend verification for real decisions and enforce access on your server. Never unlock an account based solely on a client callback.
+
+See [layout configuration](../sdk/README.md#configure-once-in-the-main-layout) and [webhook callbacks](../sdk/BACKEND.md#decision-webhooks).
+
+Single-process reference backend for react-native-humanly 0.4.0. This service accepts authenticated face profile and hand video sessions.
 
 ## Run locally
 

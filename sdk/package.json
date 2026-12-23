@@ -1,6 +1,6 @@
 {
-  "name": "finger-verify-ui",
-  "version": "0.3.0",
+  "name": "react-native-humanly",
+  "version": "0.4.0",
   "description": "Humanly verification screens and SDK for Expo, iOS and Android",
   "license": "SEE LICENSE IN LICENSE",
   "main": "./dist/ui/index.js",

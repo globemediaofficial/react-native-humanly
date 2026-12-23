@@ -24,6 +24,16 @@ export type VerificationHeaders =
  * - `timeoutMs`: request timeout in milliseconds
  */
 export type ConfigureVerificationOptions =
+  | {
+      baseUrl: string;
+      apiKey: string;
+      mode?: "backend";
+      headers?: VerificationHeaders;
+      allowInsecureDevelopment?: boolean;
+      fetch?: typeof fetch;
+      timeoutMs?: number;
+      getToken?: never;
+    }
   | { mode: "local" }
   | {
       mode: "backend";
@@ -44,6 +54,55 @@ export type ConfigureVerificationOptions =
 export type VerificationConfiguration =
   | { mode: "local"; backend: undefined }
   | { mode: "backend"; backend: BackendOptions };
+
+function validateAndNormalizeUrl(url: string, allowInsecureDevelopment: boolean): string {
+  // Trim trailing slash
+  let normalized = url.replace(/\/+$/, "");
+
+  // Parse URL
+  let parsed: URL;
+  try {
+    parsed = new URL(normalized);
+  } catch {
+    throw new Error(`Invalid URL: ${url}`);
+  }
+
+  // Reject credentials in URL
+  if (parsed.username || parsed.password) {
+    throw new Error(`URL must not contain credentials: ${url}`);
+  }
+
+  // Reject query string
+  if (parsed.search) {
+    throw new Error(`URL must not contain query string: ${url}`);
+  }
+
+  // Reject fragment
+  if (parsed.hash) {
+    throw new Error(`URL must not contain fragment: ${url}`);
+  }
+
+  // Enforce HTTPS unless development mode allows HTTP
+  const protocol = parsed.protocol.toLowerCase();
+  if (protocol === "https:") {
+    // OK
+  } else if (protocol === "http:") {
+    if (!allowInsecureDevelopment) {
+      throw new Error(
+        `Insecure HTTP URL requires allowInsecureDevelopment: true. Got: ${url}`,
+      );
+    }
+  } else {
+    throw new Error(`URL must use http or https protocol: ${url}`);
+  }
+
+  // Reconstruct without trailing slash
+  let result = `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  if (result.endsWith("/")) {
+    result = result.replace(/\/+$/, "");
+  }
+  return result;
+}
 
 /**
  * Configure verification based on provided options.
@@ -71,7 +130,16 @@ export function configureVerification(
     return { mode: "local", backend: undefined };
   }
 
-  const { baseUrl, getToken, allowInsecureDevelopment, headers, fetch, timeoutMs } = options;
+  const { allowInsecureDevelopment, headers, fetch, timeoutMs } = options;
+  const hosted = options.baseUrl === "default";
+  const apiKey = "apiKey" in options ? options.apiKey : undefined;
+  if ("apiKey" in options || hosted || !options.mode) {
+    if (typeof apiKey !== "string" || !apiKey || /\s/.test(apiKey)) throw new Error("Invalid apiKey");
+    if (options.getToken) throw new Error("Cannot combine apiKey and getToken");
+  }
+  if (hosted && headers) throw new Error("Custom headers require self-hosting");
+  const baseUrl = hosted ? "https://humanly.addrite.uk" : validateAndNormalizeUrl(options.baseUrl, !!allowInsecureDevelopment);
+  const getToken = apiKey ? () => apiKey : options.getToken;
 
   /**
    * Resolves headers per request with validation.

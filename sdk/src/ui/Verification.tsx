@@ -21,6 +21,7 @@ export const defaultTheme = {
 export type VerificationTheme = Partial<typeof defaultTheme>;
 export type VerificationProps = VerificationOptions & {
   onClose: () => void;
+  canClose?: boolean;
   theme?: VerificationTheme;
   brand?: string;
   logo?: ReactNode;
@@ -29,7 +30,7 @@ export type VerificationProps = VerificationOptions & {
   startLabel?: string;
   showLandmarks?: boolean;
   renderGuide?: (props: GuideProps) => ReactNode;
-  renderContent?: (controller: VerificationController) => ReactNode;
+  renderContent?: (controller: VerificationController, extras: { canClose: boolean; close: () => void }) => ReactNode;
 };
 export type VerificationModalProps = VerificationProps & {
   visible: boolean;
@@ -81,12 +82,18 @@ export function VerificationScreen(props: VerificationProps) {
   const remote=!!props.backend || props.provider?.kind==="remote";
   const [height,setHeight]=useState(740);
   const compact=height<610;
-  const close=()=>{ c.cancel(); props.onClose(); };
+  const passed=c.result?.status==="SERVER_VERIFIED" || (!remote && c.result?.status==="LOCAL_CHALLENGE_PASSED");
+  const canClose=props.canClose!==false || passed;
+  const close=()=>{
+    if (!canClose) return;
+    c.cancel();
+    props.onClose();
+  };
   if (props.renderContent) {
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: theme.background }}>
         <View style={{ flex: 1, overflow: "hidden" }}>
-          {props.renderContent(c)}
+          {props.renderContent(c,{canClose,close})}
         </View>
         <HumanlyAttribution />
       </SafeAreaView>
@@ -94,7 +101,6 @@ export function VerificationScreen(props: VerificationProps) {
   }
   const hand=props.mode==="hand";
   const finished=c.phase==="finished";
-  const passed=c.result?.status==="LOCAL_CHALLENGE_PASSED" || c.result?.status==="SERVER_VERIFIED";
   const failed=c.phase==="error" || (finished&&!passed);
   const step=(c.challenge?.sequenceIndex??0)+1;
   const movement=c.challenge?.type ?? (hand?"pinch_index":"turn_left");
@@ -109,7 +115,7 @@ export function VerificationScreen(props: VerificationProps) {
   const profile=props.mode==="face";
   const needsPhoto=localProfile&&!uri;
   const title=passed && profile ? "Profile photo matched" : passed ? (remote?"Verification complete":"Check complete") : failed ? "Let's try again"
-    : props.title??(hand?"Verify with your hand":profile?"Match your profile photo":"Check face movements");
+    : props.title??(hand?"Human verification":profile?"Match your profile photo":"Check face movements");
   const description=passed && profile ? (remote?"Your live captures matched the account photo on the server.":"Your live captures matched the selected photo on this device.")
     : c.result?.status==="REJECTED" ? rejectionMessage(c.result.reason)
     : passed ? (remote?"The server confirmed your check.":"You completed all movements on this device.")
@@ -127,8 +133,7 @@ export function VerificationScreen(props: VerificationProps) {
     <View style={[styles.header,{height:compact?48:62}]}>
       {props.logo}
       <Text numberOfLines={1} style={[styles.brand,{color:theme.text}]}>{props.brand ?? "Humanly"}</Text>
-      <Pressable accessibilityLabel="Close verification" accessibilityRole="button" onPress={close}
-        style={[styles.close,{backgroundColor:theme.surface}]}><Text style={{fontSize:24,color:theme.text}}>×</Text></Pressable>
+      {canClose && <Pressable accessibilityLabel="Close verification" accessibilityRole="button" onPress={close} style={[styles.close,{backgroundColor:theme.surface}]}><Text style={{fontSize:24,color:theme.text}}>×</Text></Pressable>}
     </View>
     {c.active ? <View style={styles.body}>
       <View style={styles.row}>
@@ -175,7 +180,7 @@ export function VerificationScreen(props: VerificationProps) {
 export function VerificationModal({visible,presentation="formSheet",animationType="slide",...props}: VerificationModalProps) {
   if (!visible) return null;
   const sheet=Platform.OS==="android" && presentation!=="fullScreen";
-  return <Modal visible animationType={animationType} onRequestClose={props.onClose}
+  return <Modal visible animationType={animationType} allowSwipeDismissal={false} onRequestClose={()=>{if(props.canClose!==false) props.onClose();}}
     transparent={sheet} presentationStyle={sheet?"overFullScreen":presentation}>
     <SafeAreaProvider>
       <View style={sheet?styles.backdrop:styles.full}>

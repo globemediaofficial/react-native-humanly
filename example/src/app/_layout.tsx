@@ -8,18 +8,7 @@ export default function RootLayout() {
   const [token, setToken] = useState<string | null>(null);
   const baseUrl = process.env.EXPO_PUBLIC_HUMANLY_URL ?? "https://example.invalid";
 
-  const configuration = backendEnabled
-    ? configureVerification({
-        mode: "backend",
-        baseUrl,
-        getToken: () => {
-          if (!token) throw new Error("No token available");
-          return token;
-        },
-        headers: { "X-Client": "finger-verify-ios" },
-        allowInsecureDevelopment: true,
-      })
-    : configureVerification({ mode: "local" });
+  const configuration = backendEnabled && token ? configureVerification({ baseUrl, apiKey: token, allowInsecureDevelopment: true }) : configureVerification({ mode: "local" });
 
   const contextValue = {
     configuration,

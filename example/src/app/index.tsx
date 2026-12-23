@@ -1,4 +1,4 @@
-import { HumanlyAttribution } from "../verification/ui";
+import { configureVerification , HumanlyAttribution } from "../verification/ui";
 
 import { MovementGuide, VerificationModal, type VerificationMode } from "../verification/ui";
 import React, { useState } from "react";
@@ -150,10 +150,13 @@ export default function HomeScreen() {
 
   const backendOptions = configuration.backend;
 
-  // Build backend config for hand: use handToken if available, else face token
   const handBackend = handToken
-    ? { ...backendOptions!, headers: () => ({ Authorization: `Bearer ${handToken}` }) }
-    : backendOptions;
+  ? configureVerification({
+      baseUrl: DEV_ORIGIN,
+      apiKey: handToken,
+      allowInsecureDevelopment: true,
+    }).backend
+  : undefined;
 
   return (
     <View style={{ flex: 1, backgroundColor: "#09111F" }}>
@@ -181,7 +184,7 @@ export default function HomeScreen() {
               disabled={enrolling || handEnrolling}
             >
               <Text style={[styles.toggleText, !backendEnabled && styles.toggleTextActive]}>
-                Local
+                Local (test only)
               </Text>
             </Pressable>
             <Pressable
@@ -307,12 +310,12 @@ export default function HomeScreen() {
             <MovementGuide movement={isFace ? "tilt_right" : "pinch_index"} size={84} />
             <View style={{ flex: 1, gap: 5 }}>
               <Text style={styles.cardTitle}>
-                {isFace ? "Profile photo match" : "Hand check"}
+                {isFace ? "Profile photo match" : "Human verification"}
               </Text>
               <Text style={styles.cardBody}>
                 {isFace
-                  ? "Compare your live face with a photo."
-                  : "Pinch the highlighted finger."}
+                  ? "Match your live face to your profile photo."
+                  : "Pinch the highlighted finger to show you’re human."}
               </Text>
             </View>
             <Text style={{ color: "#79EED1", fontSize: 26 }}>›</Text>

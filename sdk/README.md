@@ -1,4 +1,11 @@
-# Humanly SDK
+# react-native-humanly
+
+| SDK mode | Use it for | What it checks |
+|---|---|---|
+| `hand` | Human verification | A person follows randomized finger-pinch prompts. This does not identify the person. |
+| `face` | Profile photo identity matching | A live face matches the enrolled profile photo and passes movement challenges. This does not validate a legal identity. |
+
+**Local mode is for testing only.** A modified app can forge a local result. Use backend verification for real decisions and enforce access on your server. Never unlock an account based solely on a client callback.
 
 Every verification screen must show the Humanly icon with **Provided by Humanly**, including modified UI in local and backend mode. The built-in footer is fixed. Custom screens must render HumanlyAttribution or an equivalent badge. See LICENSE.
 
@@ -12,7 +19,7 @@ The reference app uses Expo SDK 58, React 19, React Native 0.88, VisionCamera 5.
 
 ```sh
 npx expo install expo-asset expo-file-system expo-image-picker expo-image-manipulator react-native-safe-area-context react-native-vision-camera@^5.2.5 react-native-vision-camera-face-detector@^2.1.0 react-native-nitro-modules@^0.37.2 react-native-nitro-image@^0.15.2
-npm install ./finger-verify-ui-0.3.0.tgz
+npm install ./react-native-humanly-0.4.0.tgz
 ```
 
 Add the model extension to metro.config.js, merging with any existing settings. Restart Metro with a clean cache after installing. The model adds about 39 MB to the app.
@@ -29,7 +36,7 @@ Merge camera permissions into the Expo configuration and rebuild a development c
 ```json
 {
   "expo": {
-    "plugins": ["finger-verify-ui"],
+    "plugins": ["react-native-humanly"],
     "ios": { "infoPlist": { "NSCameraUsageDescription": "Compare your live face to a profile photo or check hand gestures.", "NSPhotoLibraryUsageDescription": "Choose a profile photo for local comparison." } },
     "android": { "permissions": ["android.permission.CAMERA"] }
   }
@@ -37,6 +44,45 @@ Merge camera permissions into the Expo configuration and rebuild a development c
 ```
 
 Run `npx expo run:ios` or `npx expo run:android` with a physical device. The package includes FingerHand, Apple Vision, and the Android CameraX/MediaPipe adapter and model. Do not register a second local FingerHand module. The original example app uses the source directly and already has that module. Do not install the archive on top of it.
+
+## Configure once in the main layout
+
+In Expo Router, create the configuration in `app/_layout.tsx` after sign-in. Get a short-lived, user-scoped client API key from your authenticated application server. Keep the permanent tenant key, signing secret and webhook secret on the server. Never bundle them in the app or an Expo public variable.
+
+```tsx
+import { configureVerification } from "react-native-humanly";
+
+// Hosted profile matching
+const config = configureVerification({ baseUrl: "default", apiKey });
+
+// Or use your own server for hand or face verification
+const selfHosted = configureVerification({
+  baseUrl: "https://verify.example.org",
+  apiKey,
+  headers: { "X-App": "mobile" }, // optional
+});
+```
+
+`default` selects `https://humanly.addrite.uk`. Check service availability before rollout. The hosted integration currently targets profile matching. Use the self-hosted server for hand verification. The client sends the key as a Bearer credential. For self-hosting, issue it with `issue_token(subject)` after authenticating the account. For hosted profiles, your server exchanges its tenant key at `POST /profiles/{subject}/token` and returns only the short-lived token as `apiKey`. Use the same subject and key throughout the attempt.
+
+Pass the returned configuration through your app context. It does not mutate global state. Wait for a client key before rendering a backend check. Never fall back to local on authentication or network errors.
+
+```tsx
+<VerificationModal
+  visible={open}
+  mode="face"
+  backend={config.backend}
+  canClose={false}
+  onClose={() => setOpen(false)}
+  onResult={result => refreshAccountFromServer()}
+/>
+```
+
+**Required flow** — set `canClose={false}` on VerificationModal or VerificationScreen. The close button stays hidden until success. A rejected attempt offers retry. Use Done after passing. Native modal back dismissal is blocked for required flows.
+
+**User-initiated flow** — omit `canClose` or set it to true to let the user leave without passing. Closing is never proof of success. For custom content, use the second argument of `renderContent(controller, { canClose, close })` to render a guarded close control. Host navigation, unmounts and external links remain under your control. Guard route exits separately and provide recovery for users unable to finish.
+
+See [decision webhooks](BACKEND.md#decision-webhooks).
 
 ## Profile comparison
 
@@ -46,12 +92,12 @@ Local mode uses a bundled SFace network and checks live captures on the first an
 
 Backend mode ignores any local reference and uses the enrolled photo selected by the authenticated account. It uploads one silent video over HTTPS after all four challenges. Update the server alongside this SDK. The privacy notice appears before the user continues. Mode "liveness" retains movement-only checks and does not compare identity. Backend hand mode requires a silent video. Local hand mode uses on-device tracking.
 
-## Local sheet
+## Local sheet for testing only
 
 ```tsx
 import { useState } from "react";
 import { Button } from "react-native";
-import { VerificationModal } from "finger-verify-ui";
+import { VerificationModal } from "react-native-humanly";
 
 export function CheckButton() {
   const [open, setOpen] = useState(false);
@@ -85,11 +131,8 @@ Change mode to `hand` for finger pinches. The default is a native formSheet on i
   title="A quick movement check"
   startLabel="Use my camera"
   theme={{ background: "#10142A", surface: "#212A47", accent: "#95E5FF", radius: 22 }}
-  backend={{
-    baseUrl: "https://api.example.com/verification",
-    headers: async () => ({ Authorization: "Bearer " + await getAccessToken() }),
-    timeoutMs: 12000
-  }}
+  backend={config.backend}
+  canClose={false}
   onClose={() => setOpen(false)}
   onResult={result => {
     if (result.status === "SERVER_VERIFIED") refreshAccountFromServer();
@@ -112,7 +155,7 @@ A local face pass confirms a local similarity and movement check. It does not es
 
 ```tsx
 import { Button, Text, View } from "react-native";
-import { HumanlyAttribution, MovementGuide, VerificationCamera, useVerification } from "finger-verify-ui";
+import { HumanlyAttribution, MovementGuide, VerificationCamera, useVerification } from "react-native-humanly";
 
 export function MyCheck() {
   const check = useVerification({ mode: "face", profilePhotoUri: "file:///path/to/profile.jpg" });
@@ -145,7 +188,7 @@ The default front camera uses the package's iOS mirrored yaw and roll convention
 
 ### Reproducible iOS runtime installation
 
-Add `"finger-verify-ui"` to the Expo plugins array, keeping your existing entries. Run `npx expo prebuild --platform ios --no-install` and then `pod install` from the ios folder. The plugin prepares Microsoft's 1.24.3 NuGet XCFramework in the app's .expo directory and injects a local pod path during prebuild. That cache survives regenerating the ios directory. If the cache is removed, run prebuild again before using CocoaPods. The first run downloads approximately 119 MB and checks a pinned SHA-256 digest. For an offline build set ONNX_NUGET_ARCHIVE to the absolute path of the original Microsoft.ML.OnnxRuntime 1.24.3 nupkg. The working example uses the equivalent source plugin under plugins/profile-runtime.
+Add `"react-native-humanly"` to the Expo plugins array, keeping your existing entries. Run `npx expo prebuild --platform ios --no-install` and then `pod install` from the ios folder. The plugin prepares Microsoft's 1.24.3 NuGet XCFramework in the app's .expo directory and injects a local pod path during prebuild. That cache survives regenerating the ios directory. If the cache is removed, run prebuild again before using CocoaPods. The first run downloads approximately 119 MB and checks a pinned SHA-256 digest. For an offline build set ONNX_NUGET_ARCHIVE to the absolute path of the original Microsoft.ML.OnnxRuntime 1.24.3 nupkg. The working example uses the equivalent source plugin under plugins/profile-runtime.
 
 ## Application configuration
 
