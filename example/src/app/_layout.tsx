@@ -8,7 +8,7 @@ export default function RootLayout() {
   const [token, setToken] = useState<string | null>(null);
   const baseUrl = process.env.EXPO_PUBLIC_HUMANLY_URL ?? "https://example.invalid";
 
-  const configuration = backendEnabled && token ? configureVerification({ baseUrl, apiKey: token, allowInsecureDevelopment: true }) : configureVerification({ mode: "local" });
+  const configuration = backendEnabled && token ? configureVerification({ baseUrl, mode: "backend", getToken: () => token, allowInsecureDevelopment: true }) : configureVerification({ mode: "local" });
 
   const contextValue = {
     configuration,

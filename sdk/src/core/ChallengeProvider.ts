@@ -52,6 +52,7 @@ export interface PlannedProvider extends ChallengeProvider {
 }
 
 export interface BackendOptions {
+  verificationRequest?: string | (() => string | Promise<string>);
   handVideo?: BackendOptions["profileVideo"];
   baseUrl: string;
   headers?: () => Promise<Record<string, string>> | Record<string, string>;
@@ -67,6 +68,7 @@ export interface BackendOptions {
 export class RemoteChallengeProvider implements PlannedProvider {
   readonly kind = "remote" as const;
   private readonly options: BackendOptions;
+  private ticket?: Promise<string>;
   private readonly plans = new Map<string, number>();
 
   constructor(options: BackendOptions) {
@@ -84,7 +86,17 @@ export class RemoteChallengeProvider implements PlannedProvider {
 
   private async request<T>(path: string, body?: unknown, raw?: BodyInit): Promise<T> {
     const controller = new AbortController();
-    const headers = await this.options.headers?.();
+    const headers = { ...await this.options.headers?.() };
+    const request = this.options.verificationRequest;
+    if (request !== undefined) {
+      if (Object.keys(headers).some(k => k.toLowerCase() === "authorization")) throw Error("Duplicate authorization");
+      this.ticket ??= Promise.resolve(typeof request === "function" ? request() : request);
+      const token = await this.ticket;
+      if (!token || /\s/.test(token) || token.startsWith("sk_")) throw Error("Invalid verification request");
+      headers.Authorization = "Bearer " + token;
+    } else if (headers["X-Humanly-Key"] && this.options.baseUrl === "https://humanly.addrite.uk") {
+      throw Error("A signed verification request is required");
+    }
     const isVideo = raw !== undefined;
     const timer = setTimeout(() => controller.abort(), isVideo ? 90000 : this.options.timeoutMs ?? 12000);
     try {

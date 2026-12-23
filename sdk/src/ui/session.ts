@@ -17,6 +17,8 @@ export type VerificationSource =
   | { backend: BackendOptions; provider?: never };
 export type SessionOptions = VerificationSource & {
   mode: VerificationMode;
+  /** Fresh, single-use authorization from the integrating app server. */
+  verificationRequest?: string | (() => string | Promise<string>);
   profile?: ProfileCapture;
   mirrored?: boolean;
   mirrorRoll?: boolean;
@@ -58,7 +60,8 @@ export class VerificationAttempt {
     const profileVideo = options.mode === "face" && options.backend ? options.profile?.video : undefined;
     this.profileVideo = profileVideo;
     if (options.mode === "face" && options.backend && !profileVideo) throw Error("Profile video required");
-    const source = options.backend ? new RemoteChallengeProvider({ ...options.backend, profileVideo, handVideo: options.mode === "hand" ? options.profile?.video : undefined }) : options.provider;
+    if (options.verificationRequest !== undefined && !options.backend) throw Error("Signed requests require a backend");
+    const source = options.backend ? new RemoteChallengeProvider({ ...options.backend, verificationRequest: options.verificationRequest ?? options.backend.verificationRequest, profileVideo, handVideo: options.mode === "hand" ? options.profile?.video : undefined }) : options.provider;
     this.flow = new VerificationFlow(options.mode === "hand" ? "hand" : "face", source);
     this.tracker = new LiveTracker({ mirrored: options.mirrored, mirrorRoll: options.mirrorRoll,
       graceMs: options.graceMs ?? (options.mode !== "hand" ? 500 : 350) });

@@ -3,7 +3,7 @@
 | SDK mode | Use it for | What it checks |
 |---|---|---|
 | `hand` | Human verification | A person follows randomized finger-pinch prompts. This does not identify the person. |
-| `face` | Profile photo identity matching | A live face matches the enrolled profile photo and passes movement challenges. This does not validate a legal identity. |
+| `face` | Profile photo identity matching | A live face matches the trusted profile photo and passes movement challenges. This does not validate a legal identity. |
 
 **Local mode is for testing only.** A modified app can forge a local result. Use backend verification for real decisions and enforce access on your server. Never unlock an account based solely on a client callback.
 
@@ -19,7 +19,7 @@ The reference app uses Expo SDK 58, React 19, React Native 0.88, VisionCamera 5.
 
 ```sh
 npx expo install expo-asset expo-file-system expo-image-picker expo-image-manipulator react-native-safe-area-context react-native-vision-camera@^5.2.5 react-native-vision-camera-face-detector@^2.1.0 react-native-nitro-modules@^0.37.2 react-native-nitro-image@^0.15.2
-npm install ./react-native-humanly-0.4.0.tgz
+npm install ./react-native-humanly-0.5.0.tgz
 ```
 
 Add the model extension to metro.config.js, merging with any existing settings. Restart Metro with a clean cache after installing. The model adds about 39 MB to the app.
@@ -47,36 +47,43 @@ Run `npx expo run:ios` or `npx expo run:android` with a physical device. The pac
 
 ## Configure once in the main layout
 
-In Expo Router, create the configuration in `app/_layout.tsx` after sign-in. Get a short-lived, user-scoped client API key from your authenticated application server. Keep the permanent tenant key, signing secret and webhook secret on the server. Never bundle them in the app or an Expo public variable.
+In the Humanly dashboard, register a signed HTTPS webhook, create a **publishable app key** for each app and keep the separate **secret server key** on your application server. A public key identifies the app. Anyone can copy it, so it cannot authorize an account or choose a reference photo.
 
 ```tsx
+// app/_layout.tsx
 import { configureVerification } from "react-native-humanly";
 
-// Hosted profile matching
-const config = configureVerification({ baseUrl: "default", apiKey });
-
-// Or use your own server for hand or face verification
-const selfHosted = configureVerification({
-  baseUrl: "https://verify.example.org",
-  apiKey,
-  headers: { "X-App": "mobile" }, // optional
+export const config = configureVerification({
+  baseUrl: "default",
+  apiKey: "pk_replace_with_your_app_key",
 });
 ```
 
-`default` selects `https://humanly.addrite.uk`. Check service availability before rollout. The hosted integration currently targets profile matching. Use the self-hosted server for hand verification. The client sends the key as a Bearer credential. For self-hosting, issue it with `issue_token(subject)` after authenticating the account. For hosted profiles, your server exchanges its tenant key at `POST /profiles/{subject}/token` and returns only the short-lived token as `apiKey`. Use the same subject and key throughout the attempt.
-
-Pass the returned configuration through your app context. It does not mutate global state. Wait for a client key before rendering a backend check. Never fall back to local on authentication or network errors.
+Pass `config.backend` through your app context. The SDK resolves `default` to `https://humanly.addrite.uk`. Confirm the service is provisioned before use. For **both** checks, obtain a new signed request through an authenticated endpoint on your own server. Your server must derive the account from the login session.
 
 ```tsx
+import { VerificationModal } from "react-native-humanly";
+
+// appApi is your authenticated app client. The endpoint returns
+// { verificationRequest: string } from your application server.
+const mode = "face"; // or "hand"
 <VerificationModal
   visible={open}
-  mode="face"
+  mode={mode}
   backend={config.backend}
+  verificationRequest={async () => {
+    const data = await appApi.startVerification({ type: mode });
+    return data.verificationRequest;
+  }}
   canClose={false}
   onClose={() => setOpen(false)}
-  onResult={result => refreshAccountFromServer()}
+  onResult={() => refreshAccountFromServer()}
 />
 ```
+
+Use the callback form so retries and tracking resets receive a fresh authorization. The SDK resolves it once per attempt. A single string works for one attempt only. Keep the same mode and account until the check closes. Show a pending state until your server confirms the webhook. An SDK result alone must never unlock an account.
+
+For the public self-hosted Python example, use `configureVerification({ mode: "backend", baseUrl: "https://verify.example.org", getToken: getShortLivedToken, headers: { "X-App": "mobile" } })` and omit verificationRequest. Custom backends can use `apiKey` to send X-Humanly-Key and optional headers. Hosted secrets, signing keys and profile photos never belong in the mobile configuration.
 
 **Required flow** — set `canClose={false}` on VerificationModal or VerificationScreen. The close button stays hidden until success. A rejected attempt offers retry. Use Done after passing. Native modal back dismissal is blocked for required flows.
 
@@ -90,7 +97,7 @@ Face mode now requires both challenge completion and a genuine photo comparison.
 
 Local mode uses a bundled SFace network and checks live captures on the first and last movement. The profile image must contain one clear face. Local comparison sends no photos to a server. App-created temporary camera files are removed after processing. Your host owns any reference photo it supplies. The picker may create its own cached files.
 
-Backend mode ignores any local reference and uses the enrolled photo selected by the authenticated account. It uploads one silent video over HTTPS after all four challenges. Update the server alongside this SDK. The privacy notice appears before the user continues. Mode "liveness" retains movement-only checks and does not compare identity. Backend hand mode requires a silent video. Local hand mode uses on-device tracking.
+Backend mode ignores any local reference and uses the reference supplied by the app server. It uploads one silent video over HTTPS after all four challenges. Update the server alongside this SDK. The privacy notice appears before the user continues. Mode "liveness" retains movement-only checks and does not compare identity. Backend hand mode requires a silent video. Local hand mode uses on-device tracking.
 
 ## Local sheet for testing only
 
@@ -132,6 +139,7 @@ Change mode to `hand` for finger pinches. The default is a native formSheet on i
   startLabel="Use my camera"
   theme={{ background: "#10142A", surface: "#212A47", accent: "#95E5FF", radius: 22 }}
   backend={config.backend}
+  verificationRequest={getFreshFaceRequest}
   canClose={false}
   onClose={() => setOpen(false)}
   onResult={result => {
@@ -141,7 +149,7 @@ Change mode to `hand` for finger pinches. The default is a native formSheet on i
 />
 ```
 
-Provide your own token, error and account helpers. Never embed a server secret. Profile checks send one video and timing metadata. Backend hand checks send one silent video and timing metadata. Movement-only face checks send timing metadata. See [backend contract](BACKEND.md) for endpoints. Hand and movement-only modes also accept a PlannedProvider through the provider prop. Configure exactly one source and keep it fixed until the check closes. Backend errors never grant a local pass.
+Implement getFreshFaceRequest on top of your authenticated app client. Provide your own error and account helpers. Never embed a server secret. Profile checks send one video and timing metadata. Backend hand checks send one silent video and timing metadata. Movement-only face checks send timing metadata. See [backend contract](BACKEND.md) for endpoints. Hand and movement-only modes also accept a PlannedProvider through the provider prop. Configure exactly one source and keep it fixed until the check closes. Backend errors never grant a local pass.
 
 A local face pass confirms a local similarity and movement check. It does not establish identity or provide spoof resistance. A backend must enforce authorization independently. Client timings alone cannot establish liveness. Treat REJECTED and EXPIRED as unsuccessful even though the attempt has finished. This package does not include a hosted verification service.
 
@@ -192,4 +200,4 @@ Add `"react-native-humanly"` to the Expo plugins array, keeping your existing en
 
 ## Application configuration
 
-Use `configureVerification({mode: "local"})` for device-only verification. To connect a server, pass `mode: "backend"`, baseUrl and a getToken callback or custom headers. Pass the returned backend field to your screen, modal or hook. See [configuration types, headers and examples](BACKEND.md#configure-a-custom-server).
+Use `configureVerification({mode: "local"})` for device-only testing. For hosted checks, use the public app key and a fresh signed request as shown above. Pass the returned backend field to your screen, modal or hook. See [configuration types, headers and examples](BACKEND.md#configure-a-custom-server).

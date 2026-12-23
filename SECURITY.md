@@ -10,3 +10,7 @@ This beta is intended for evaluation. Do not use a successful result as the sole
 - Development pairing exposes test-only endpoints. Keep it isolated. Do not expose it in production.
 
 Report security concerns privately to the repository owner using GitHub private vulnerability reporting when available. Do not include faces, tokens or private recordings in public issues.
+
+## Hosted requests
+
+A publishable key is public. Your server must bind the signed attempt to an authenticated account and trusted photo. Verify [webhook signatures](sdk/BACKEND.md#decision-webhooks) before processing a decision or storing a live snapshot. Never put a server key or signed request in logs. SDK 0.5 replaces the previous client-token meaning of apiKey. Use getToken for the self-hosted example.

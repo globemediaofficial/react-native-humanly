@@ -57,7 +57,7 @@ export type VerificationConfiguration =
 
 function validateAndNormalizeUrl(url: string, allowInsecureDevelopment: boolean): string {
   // Trim trailing slash
-  let normalized = url.replace(/\/+$/, "");
+  const normalized = url.replace(/\/+$/, "");
 
   // Parse URL
   let parsed: URL;
@@ -139,7 +139,9 @@ export function configureVerification(
   }
   if (hosted && headers) throw new Error("Custom headers require self-hosting");
   const baseUrl = hosted ? "https://humanly.addrite.uk" : validateAndNormalizeUrl(options.baseUrl, !!allowInsecureDevelopment);
-  const getToken = apiKey ? () => apiKey : options.getToken;
+  if (apiKey?.startsWith("sk_")) throw new Error("Never ship a secret server key");
+  if (hosted && !apiKey?.startsWith("pk_")) throw new Error("A publishable pk_ app key is required");
+  const getToken = options.getToken;
 
   /**
    * Resolves headers per request with validation.
@@ -152,7 +154,7 @@ export function configureVerification(
   const resolveHeaders = async (): Promise<Record<string, string>> => {
     const result: Record<string, string> = {};
 
-    // Add Authorization header if getToken is provided
+    if (apiKey) result["X-Humanly-Key"] = apiKey;
     if (getToken) {
       const token = await getToken();
       if (!token) throw new Error("getToken returned empty token");
@@ -173,6 +175,7 @@ export function configureVerification(
     for (const [key, value] of Object.entries(customHeaders)) {
       const lowerKey = key.toLowerCase();
 
+      if (lowerKey === "x-humanly-key" && apiKey) throw new Error("Duplicate app key");
       // Forbid Content-Type and Content-Length (transport managed)
       if (lowerKey === "content-type" || lowerKey === "content-length") {
         throw new Error(
@@ -181,9 +184,9 @@ export function configureVerification(
       }
 
       // Reject Authorization collision with getToken
-      if (lowerKey === "authorization" && getToken) {
+      if (lowerKey === "authorization" && (getToken || apiKey)) {
         throw new Error(
-          `Header "Authorization" collides with getToken; remove one`,
+          `Header "Authorization" is reserved for verification credentials`,
         );
       }
 

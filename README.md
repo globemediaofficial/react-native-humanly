@@ -5,7 +5,7 @@
 | SDK mode | Use it for | What it checks |
 |---|---|---|
 | `hand` | Human verification | A person follows randomized finger-pinch prompts. This does not identify the person. |
-| `face` | Profile photo identity matching | A live face matches the enrolled profile photo and passes movement challenges. This does not validate a legal identity. |
+| `face` | Profile photo identity matching | A live face matches the trusted profile photo and passes movement challenges. This does not validate a legal identity. |
 
 **Local mode is for testing only.** A modified app can forge a local result. Use backend verification for real decisions and enforce access on your server. Never unlock an account based solely on a client callback.
 
@@ -28,36 +28,43 @@ Start with **Local**. For a hand check, open your hand in the rear camera and pi
 
 ## Configure once in the main layout
 
-In Expo Router, create the configuration in `app/_layout.tsx` after sign-in. Get a short-lived, user-scoped client API key from your authenticated application server. Keep the permanent tenant key, signing secret and webhook secret on the server. Never bundle them in the app or an Expo public variable.
+In the Humanly dashboard, register a signed HTTPS webhook, create a **publishable app key** for each app and keep the separate **secret server key** on your application server. A public key identifies the app. Anyone can copy it, so it cannot authorize an account or choose a reference photo.
 
 ```tsx
+// app/_layout.tsx
 import { configureVerification } from "react-native-humanly";
 
-// Hosted profile matching
-const config = configureVerification({ baseUrl: "default", apiKey });
-
-// Or use your own server for hand or face verification
-const selfHosted = configureVerification({
-  baseUrl: "https://verify.example.org",
-  apiKey,
-  headers: { "X-App": "mobile" }, // optional
+export const config = configureVerification({
+  baseUrl: "default",
+  apiKey: "pk_replace_with_your_app_key",
 });
 ```
 
-`default` selects `https://humanly.addrite.uk`. Check service availability before rollout. The hosted integration currently targets profile matching. Use the self-hosted server for hand verification. The client sends the key as a Bearer credential. For self-hosting, issue it with `issue_token(subject)` after authenticating the account. For hosted profiles, your server exchanges its tenant key at `POST /profiles/{subject}/token` and returns only the short-lived token as `apiKey`. Use the same subject and key throughout the attempt.
-
-Pass the returned configuration through your app context. It does not mutate global state. Wait for a client key before rendering a backend check. Never fall back to local on authentication or network errors.
+Pass `config.backend` through your app context. The SDK resolves `default` to `https://humanly.addrite.uk`. Confirm the service is provisioned before use. For **both** checks, obtain a new signed request through an authenticated endpoint on your own server. Your server must derive the account from the login session.
 
 ```tsx
+import { VerificationModal } from "react-native-humanly";
+
+// appApi is your authenticated app client. The endpoint returns
+// { verificationRequest: string } from your application server.
+const mode = "face"; // or "hand"
 <VerificationModal
   visible={open}
-  mode="face"
+  mode={mode}
   backend={config.backend}
+  verificationRequest={async () => {
+    const data = await appApi.startVerification({ type: mode });
+    return data.verificationRequest;
+  }}
   canClose={false}
   onClose={() => setOpen(false)}
-  onResult={result => refreshAccountFromServer()}
+  onResult={() => refreshAccountFromServer()}
 />
 ```
+
+Use the callback form so retries and tracking resets receive a fresh authorization. The SDK resolves it once per attempt. A single string works for one attempt only. Keep the same mode and account until the check closes. Show a pending state until your server confirms the webhook. An SDK result alone must never unlock an account.
+
+For the public self-hosted Python example, use `configureVerification({ mode: "backend", baseUrl: "https://verify.example.org", getToken: getShortLivedToken, headers: { "X-App": "mobile" } })` and omit verificationRequest. Custom backends can use `apiKey` to send X-Humanly-Key and optional headers. Hosted secrets, signing keys and profile photos never belong in the mobile configuration.
 
 **Required flow** — set `canClose={false}` on VerificationModal or VerificationScreen. The close button stays hidden until success. A rejected attempt offers retry. Use Done after passing. Native modal back dismissal is blocked for required flows.
 

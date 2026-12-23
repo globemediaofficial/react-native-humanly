@@ -153,7 +153,7 @@ export default function HomeScreen() {
   const handBackend = handToken
   ? configureVerification({
       baseUrl: DEV_ORIGIN,
-      apiKey: handToken,
+      mode: "backend", getToken: () => handToken,
       allowInsecureDevelopment: true,
     }).backend
   : undefined;
