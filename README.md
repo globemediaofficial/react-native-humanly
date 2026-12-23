@@ -16,8 +16,8 @@
 Use Node 22.22 or later in the Node 22 line, npm, a physical phone, and the native build tools for your platform. Expo Go lacks the custom camera modules.
 
 ```sh
-git clone https://github.com/globemediaofficial/Humanly.git
-cd Humanly/example
+git clone https://github.com/globemediaofficial/react-native-humanly.git
+cd react-native-humanly/example
 npm ci
 npx expo run:ios --device
 # Or, with an Android device connected

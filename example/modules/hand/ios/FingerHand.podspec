@@ -2,7 +2,7 @@ Pod::Spec.new do |spec|
   spec.name           = "FingerHand"
   spec.version        = "0.4.0"
   spec.summary        = "Humanly hand tracking and profile photo matching"
-  spec.homepage       = "https://github.com/globemediaofficial/Humanly"
+  spec.homepage       = "https://github.com/globemediaofficial/react-native-humanly"
   spec.license        = "Humanly Attribution License 1.0"
   spec.author         = "CJM"
 
