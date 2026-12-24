@@ -1,6 +1,6 @@
 # Backend contract
 
-## Profile mode in 0.6.0
+## Profile mode in 0.6.1
 
 Upgrade the client and server together. For hosted checks, first [authorize the attempt](#authorize-a-hosted-verification). Custom processors implement their own authentication. Use mode="face" and backend={{ baseUrl, headers }} with the supplied VerificationCamera. Keep credentials stable for the attempt. A custom fetch must accept Expo File bodies.
 
@@ -145,7 +145,7 @@ This is a breaking change for clients that submitted distance measurements. Upgr
 
 ## Authorize a hosted verification
 
-This contract covers the private hosted service for SDK 0.6.0. The minimal example has no hosted key exchange.
+This contract covers the private hosted service for SDK 0.6.1. The minimal example has no hosted key exchange.
 
 1. Obtain consent. Authenticate the user on **your** server. Use an opaque externalId, not a name, email or phone number. Apply your own rate limits and eligibility rules.
 2. From your server, POST JSON to `https://humanly.addrite.uk/verification-requests`. Use `Authorization: Bearer sk_…` and `X-Humanly-Key: pk_…` from the same tenant. Request one of the following.

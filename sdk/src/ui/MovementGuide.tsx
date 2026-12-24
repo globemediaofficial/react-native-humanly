@@ -46,7 +46,7 @@ export const MovementGuide = memo(function MovementGuide({ movement, accent = "#
   const eyes = time.interpolate({inputRange:[0,.31,.39,.43,.50,.57,.65,.69,.76,1],
     outputRange:movement === "blink_twice" ? [1,1,.12,.12,1,1,.12,.12,1,1] : [1,1,.12,.12,1,1,1,1,1,1]});
   const arrow = tilt ? (side < 0 ? "↶" : "↷") : turn ? (side < 0 ? "←" : "→") : nod ? (nod < 0 ? "↑" : "↓") : "";
-  return <View accessible accessibilityLabel={openHand ? "Show your open hand" : instructions[movement]} style={{ width:size,height:size,alignItems:"center",justifyContent:"center" }}>
+  return <View accessible accessibilityLabel={openHand ? "Show your open hand with your palm facing the camera" : instructions[movement]} style={{ width:size,height:size,alignItems:"center",justifyContent:"center" }}>
     <View style={{width:112,height:112,transform:[{scale:size/112},{scaleX:target >= 0 || previewMirrored ? 1 : -1}]}}>
       <View style={[s.halo,{borderColor:accent}]} />
       {target < 0 ? <>

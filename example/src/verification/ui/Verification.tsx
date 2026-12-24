@@ -103,6 +103,7 @@ export function VerificationScreen(props: VerificationProps) {
   const finished=c.phase==="finished";
   const failed=c.phase==="error" || (finished&&!passed);
   const step=(c.challenge?.sequenceIndex??0)+1;
+  const pending=c.phase==="pending";
   const movement=c.challenge?.type ?? (hand?"pinch_index":"turn_left");
   const opening = hand && c.active && (!c.present || c.hint === "Show open hand" || c.hint === "Hold steady...");
   const guide=(size:number)=>{
@@ -120,10 +121,10 @@ export function VerificationScreen(props: VerificationProps) {
     : c.result?.status==="REJECTED" ? rejectionMessage(c.result.reason)
     : passed ? (remote?"The server confirmed your check.":"You completed all movements on this device.")
     : failed ? c.hint || (c.result?.status==="EXPIRED"?"This check expired.":"This check could not be verified.")
-    : props.description??(profile ? (needsPhoto?"Choose a clear photo of yourself with only one face. Then follow the live camera guide.":remote ? "Follow the guide for video verification." : "Follow the guide for on-device matching.") : hand?"Show your open hand to the camera. Then touch your thumb to the highlighted fingertip."
+    : props.description??(profile ? (needsPhoto?"Choose a clear photo of yourself with only one face. Then follow the live camera guide.":remote ? "Follow the guide for video verification." : "Follow the guide for on-device matching.") : hand?"Hold your hand open with your palm facing the camera. Touch your thumb to the highlighted fingertip."
     :"Face the camera in good light. Follow the moving guide and hold each pose until the bar fills.");
-  const prompt=c.phase==="submitting"&&profile ? "Hold still" : opening ? "Show your open hand" : c.hint===CENTER_HINT ? CENTER_HINT : instructions[movement];
-  const hint=c.phase==="submitting"||!c.present||hand ? c.hint
+  const prompt=c.phase==="submitting"&&profile ? "Hold still" : opening ? "Palm facing the camera" : c.hint===CENTER_HINT ? CENTER_HINT : instructions[movement];
+  const hint=opening && !c.present ? "Open your hand and keep all five fingers in view." : c.phase==="submitting"||!c.present||hand ? c.hint
     : c.progress>0 && !movement.startsWith("blink") ? "Hold that position"
     : movement.startsWith("tilt") ? "Keep your nose facing the camera"
     : movement.startsWith("turn") ? "Keep your head level"
@@ -160,18 +161,18 @@ export function VerificationScreen(props: VerificationProps) {
     <ScrollView contentContainerStyle={styles.intro}>
       <View style={styles.center}>
         <View style={[styles.hero,{backgroundColor:theme.surface,borderRadius:theme.radius}]}>
-          {passed||failed ? <Text style={{color:theme.accent,fontSize:64}}>{passed?"✓":"↻"}</Text> : uri ? <Image source={{uri}} accessibilityLabel="Selected profile photo" style={{height:158,width:158,borderRadius:theme.radius}}/> : guide(142)}
+          {pending ? <ActivityIndicator size="large" color={theme.accent} accessibilityRole="progressbar" accessibilityState={{busy:true}}/> : passed||failed ? <Text style={{color:theme.accent,fontSize:64}}>{passed?"✓":"↻"}</Text> : uri ? <Image source={{uri}} accessibilityLabel="Selected profile photo" style={{height:158,width:158,borderRadius:theme.radius}}/> : guide(142)}
         </View>
-        <Text accessibilityRole="header" style={[styles.title,{color:theme.text}]}>{title}</Text>
-        <Text style={[styles.description,{color:theme.secondary}]}>{description}</Text>
+        <Text accessibilityRole="header" style={[styles.title,{color:theme.text}]} accessibilityLiveRegion="polite">{pending?"Pending":title}</Text>
+        <Text style={[styles.description,{color:theme.secondary}]}>{pending ? (hand?"Your hand movements are being checked. You can relax now.":"Your video is being checked against your profile photo. You can relax now.") : description}</Text>
       </View>
       {localProfile&&!props.profilePhotoUri&&uri&&!passed&&<Pressable onPress={choose} accessibilityRole="button">
         <Text style={[styles.disclosure,{color:theme.accent}]}>Choose another photo</Text></Pressable>}
       {!!pickerError&&<Text style={[styles.disclosure,{color:theme.secondary}]}>{pickerError}</Text>}
-      {!passed && <Text style={[styles.disclosure,{color:theme.secondary}]}>
-        {profile && remote && props.verificationRequest ? "Humanly compares a silent video with your profile photo. If you pass, this app receives a face image from the video." : profile && remote ? "Continuing records one silent video and sends it to your verification server for comparison with the account photo." : profile ? "On-device check · No camera images are uploaded." : hand && props.backend ? "Continuing sends one silent video to the server. The ring fills as you hold the requested pinch. Open your hand, then hold each pinch until the guide changes." : remote ? (props.provider ? "Your verification provider will process this check." : "Movement timing is sent to the server. Camera images stay on this device.")
+      {!pending && !passed && <Text style={[styles.disclosure,{color:theme.secondary}]}>
+        {profile && remote && props.verificationRequest ? "Humanly compares a silent video with your profile photo. If you pass, this app receives a face image from the video." : profile && remote ? "Continuing records one silent video and sends it to your verification server for comparison with the account photo." : profile ? "On-device check · No camera images are uploaded." : hand && props.backend ? "Continuing sends one silent video to the server. The ring fills as you hold the requested pinch. Keep your palm facing the camera for each pinch." : remote ? (props.provider ? "Your verification provider will process this check." : "Movement timing is sent to the server. Camera images stay on this device.")
         : "On-device check · No camera images are uploaded."}</Text>}
-      {passed ? button("Done",close) : needsPhoto ? button("Choose profile photo",choose) : button(failed?"Try again":props.startLabel??"Continue",c.start)}
+      {pending ? null : passed ? button("Done",close) : needsPhoto ? button("Choose profile photo",choose) : button(failed?"Try again":props.startLabel??"Continue",c.start)}
     </ScrollView>}
     <HumanlyAttribution />
   </SafeAreaView>;

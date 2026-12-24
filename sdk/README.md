@@ -19,7 +19,7 @@ The reference app uses Expo SDK 58, React 19, React Native 0.88, VisionCamera 5.
 
 ```sh
 npx expo install expo-asset expo-file-system expo-image-picker expo-image-manipulator react-native-safe-area-context react-native-vision-camera@^5.2.5 react-native-vision-camera-face-detector@^2.1.0 react-native-nitro-modules@^0.37.2 react-native-nitro-image@^0.15.2
-npm install ./react-native-humanly-0.6.0.tgz
+npm install ./react-native-humanly-0.6.1.tgz
 ```
 
 Add the model extension to metro.config.js, merging with any existing settings. Restart Metro with a clean cache after installing. The model adds about 39 MB to the app.

@@ -25,7 +25,7 @@ export type SessionOptions = VerificationSource & {
   graceMs?: number;
 };
 export interface VerificationState {
-  phase: "ready" | "starting" | "active" | "submitting" | "finished" | "error";
+  phase: "ready" | "starting" | "active" | "submitting" | "pending" | "finished" | "error";
   challenge?: Challenge;
   total: number;
   progress: number;
@@ -61,7 +61,9 @@ export class VerificationAttempt {
     this.profileVideo = profileVideo;
     if (options.mode === "face" && options.backend && !profileVideo) throw Error("Profile video required");
     if (options.verificationRequest !== undefined && !options.backend) throw Error("Signed requests require a backend");
-    const source = options.backend ? new RemoteChallengeProvider({ ...options.backend, verificationRequest: options.verificationRequest ?? options.backend.verificationRequest, profileVideo, handVideo: options.mode === "hand" ? options.profile?.video : undefined }) : options.provider;
+    const rawVideo = options.profile?.video;
+    const wrappedVideo: BackendOptions["profileVideo"] = rawVideo ? { start: () => rawVideo.start(), mark: () => rawVideo.mark(), dispose: () => rawVideo.dispose(), finish: async () => { const body = await rawVideo.finish(); if (!this.disposed) this.emit({ ...initialState, phase: "pending", hint: "Checking your video…" }); return body; } } : undefined;
+    const source = options.backend ? new RemoteChallengeProvider({ ...options.backend, verificationRequest: options.verificationRequest ?? options.backend.verificationRequest, profileVideo: options.mode === "face" ? wrappedVideo : undefined, handVideo: options.mode === "hand" ? wrappedVideo : undefined }) : options.provider;
     this.flow = new VerificationFlow(options.mode === "hand" ? "hand" : "face", source);
     this.tracker = new LiveTracker({ mirrored: options.mirrored, mirrorRoll: options.mirrorRoll,
       graceMs: options.graceMs ?? (options.mode !== "hand" ? 500 : 350) });
@@ -122,6 +124,7 @@ export class VerificationAttempt {
   }
 
   tick(now: number) {
+    if (this.state.phase === "pending") return;
     if (this.options.mode === "hand" && this.recordingState === "ready" &&
         this.state.phase === "submitting") return;
 
@@ -203,7 +206,19 @@ export class VerificationAttempt {
         this.reference?.fill(0);
         this.emit({ ...initialState, phase: "finished", result: outcome.result });
       } else this.issue(outcome.next);
-    } catch { this.fail("We couldn't confirm this step. Please try again."); }
+    } catch (err: unknown) {
+      let hint = "We couldn't confirm this step. Please try again.";
+      if (err instanceof Error) {
+        const msg = err.message;
+        if (msg.includes("E_VIDEO")) hint = "Video recording failed. Please try again.";
+        else if (msg.includes("cancelled")) hint = "Verification was cancelled.";
+        else if (msg.includes("no recording in progress")) hint = "No recording in progress. Please try again.";
+        else if (msg.includes("recording unavailable")) hint = "Recording unavailable. Please try again.";
+        else if (msg.includes("Verification HTTP 409")) hint = "The server could not confirm the movement sequence. Please try again.";
+        else if (msg.includes("network") || msg.includes("timeout")) hint = "Connection issue. Please try again.";
+      }
+      this.fail(hint);
+    }
   }
 
   dispose() {

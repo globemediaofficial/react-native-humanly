@@ -91,6 +91,8 @@ export class RemoteChallengeProvider implements PlannedProvider {
   private readonly options: BackendOptions;
   private ticket?: Promise<string>;
   private readonly plans = new Map<string, number>();
+  private readonly batchPlans = new Map<string, Challenge[]>();
+  private readonly queuedEvidence = new Map<string, (ChallengeEvidence & { videoMs: number })[]>();
 
   constructor(options: BackendOptions) {
     if (options.processVerification) {
@@ -148,12 +150,29 @@ export class RemoteChallengeProvider implements PlannedProvider {
   }
 
   async createSession(type: VerificationType, capabilities: VerificationCapabilities) {
-    const { session, total } = await this.request<{session: VerificationSession; total: number}>(
-      "", { type, capabilities, ...(this.options.profileVideo ? { purpose: "profile" } : {}) },
+    const hosted = this.options.baseUrl === "https://humanly.addrite.uk";
+    const { session, total, challenges } = await this.request<{session: VerificationSession; total: number; challenges?: Challenge[]}>(
+      "", { type, capabilities, ...(hosted ? { capabilities: { ...capabilities, batchVideo: true } } : {}),
+             ...(this.options.profileVideo ? { purpose: "profile" } : {}) },
     );
     if (!Number.isSafeInteger(total) || total < 1 || session.provider !== "remote" ||
         session.verificationType !== type || !session.id || session.status !== "created" ||
         !(Date.parse(session.expiresAt) > Date.now())) throw new Error("Invalid backend session");
+    if (challenges !== undefined) {
+      if (!Array.isArray(challenges) || challenges.length !== total || !session.id) throw new Error("Invalid challenge plan");
+      let previousNonce = "";
+      for (let i = 0; i < challenges.length; i++) {
+        const challenge = challenges[i];
+        if (!challenge || typeof challenge.id !== "string" || !challenge.id ||
+            typeof challenge.nonce !== "string" || !challenge.nonce ||
+            challenge.sequenceIndex !== i) throw new Error("Invalid challenge plan");
+        if (challenge.sessionId !== session.id) throw new Error("Invalid challenge plan");
+        if (challenge.nonce === previousNonce) throw new Error("Invalid challenge plan");
+        previousNonce = challenge.nonce;
+      }
+      this.batchPlans.set(session.id, challenges);
+      this.queuedEvidence.set(session.id, []);
+    }
     if (type === "hand") {
       if (!this.options.handVideo || total !== 2 || (session.capabilities as any).videoRequired !== true) throw Error("Hand verification requires video");
     }
@@ -171,12 +190,29 @@ export class RemoteChallengeProvider implements PlannedProvider {
     return "/" + id;
   }
 
-  getNextChallenge(id: string) {
+  async getNextChallenge(id: string) {
+    const plan = this.batchPlans.get(id);
+    if (plan) {
+      const queued = this.queuedEvidence.get(id) ?? [];
+      if (queued.length >= plan.length) throw new Error("Challenge plan exhausted");
+      return Promise.resolve(plan[queued.length]);
+    }
     return this.request<Challenge>(this.path(id) + "/next", {});
   }
 
   async submitChallengeEvidence(evidence: ChallengeEvidence) {
     const videoMs = (this.options.handVideo ?? this.options.profileVideo)?.mark();
+    const plan = this.batchPlans.get(evidence.sessionId);
+    if (plan) {
+      const queued = this.queuedEvidence.get(evidence.sessionId) ?? [];
+      const expected = plan[queued.length];
+      if (!expected || expected.id !== evidence.challengeId || expected.nonce !== evidence.nonce ||
+          expected.sequenceIndex !== evidence.sequenceIndex) throw Error("Evidence does not match challenge plan");
+      if (videoMs === undefined || videoMs <= 0) throw Error("Missing video mark");
+      queued.push({ ...evidence, videoMs });
+      this.queuedEvidence.set(evidence.sessionId, queued);
+      return { status: "AWAITING_SERVER_VERIFICATION" as const, sessionId: evidence.sessionId, evidence };
+    }
     return this.request<VerificationResult>(this.path(evidence.sessionId) + "/evidence",
       videoMs !== undefined ? { ...evidence, videoMs } : evidence);
   }
@@ -188,6 +224,15 @@ export class RemoteChallengeProvider implements PlannedProvider {
       try {
         rawBody = await video.finish();
         if (!rawBody) throw Error("Missing video body");
+        if (this.batchPlans.has(id)) {
+          const queued = this.queuedEvidence.get(id) ?? [];
+          if (!queued.length) throw Error("Batch evidence missing");
+          if (queued.length !== this.plans.get(id)) throw Error("Batch evidence incomplete");
+          const ack = await this.request<VerificationResult>(this.path(id) + "/evidence", { items: queued });
+          const last = queued[queued.length - 1];
+          if (!ack || ack.status !== "AWAITING_SERVER_VERIFICATION" || ack.sessionId !== id ||
+              ack.evidence.challengeId !== last.challengeId || ack.evidence.nonce !== last.nonce) throw Error("Invalid batch acknowledgment");
+        }
         const result = await this.request<VerificationResult>(this.path(id) + "/complete",
           undefined, rawBody);
         this.plans.delete(id);
@@ -202,16 +247,22 @@ export class RemoteChallengeProvider implements PlannedProvider {
         return result;
       } finally {
         video.dispose();
+        this.batchPlans.delete(id);
+        this.queuedEvidence.delete(id);
       }
     }
     const result = await this.request<VerificationResult>(this.path(id) + "/complete",
       rawBody ? undefined : {}, rawBody);
     this.plans.delete(id);
+    this.batchPlans.delete(id);
+    this.queuedEvidence.delete(id);
     return result;
   }
 
   async cancelSession(id: string) {
     this.plans.delete(id);
+    this.batchPlans.delete(id);
+    this.queuedEvidence.delete(id);
     await this.request<void>(this.path(id) + "/cancel", {});
   }
 

@@ -1,6 +1,6 @@
 {
   "name": "react-native-humanly",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Humanly verification screens and SDK for Expo, iOS and Android",
   "license": "SEE LICENSE IN LICENSE",
   "main": "./dist/ui/index.js",
